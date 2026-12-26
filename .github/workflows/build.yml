@@ -48,7 +48,9 @@ jobs:
       # Without this setting a broken version could not go back to the old one
       - name: Check that rollback is on
         run: |
-          find ~/.arduino15/packages/esp32 -path '*esp32/sdkconfig' | head -1 | xargs grep -E '^CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y'
+          libs=~/.arduino15/packages/esp32/tools/esp32-libs
+          find "$libs" -maxdepth 3 -name 'sdkconfig*'
+          grep -rhE --include=sdkconfig '^CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' "$libs"
 
       - name: Build
         run: |
