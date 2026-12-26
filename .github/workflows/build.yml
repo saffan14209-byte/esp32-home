@@ -1,0 +1,68 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths: ['home/**', '.github/workflows/build.yml']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to publish the release
+
+concurrency:
+  group: build-${{ github.ref }}
+
+env:
+  FQBN: esp32:esp32:esp32doit-devkit-v1
+  VERSION: ${{ github.run_number }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Stop if a Telegram token is in the code
+        run: |
+          if grep -rlE '[0-9]{8,10}:[A-Za-z0-9_-]{35}' --exclude-dir=.git .; then
+            echo "::error::A Telegram bot token is in the code. Revoke it with /revoke in BotFather, then remove it."
+            exit 1
+          fi
+
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+
+      - name: Install the ESP32 core and the sensor library
+        run: |
+          arduino-cli config init
+          arduino-cli config set network.connection_timeout 600s
+          arduino-cli core update-index --additional-urls "$URL"
+          arduino-cli core install esp32:esp32@4.0.0 --additional-urls "$URL"
+          arduino-cli lib install "DHT sensor library@1.4.7"
+        env:
+          URL: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+
+      # Without this setting a broken version could not go back to the old one
+      - name: Check that rollback is on
+        run: |
+          find ~/.arduino15/packages/esp32 -path '*esp32/sdkconfig' | head -1 | xargs grep -E '^CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y'
+
+      - name: Build
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --warnings default \
+            --build-property "compiler.cpp.extra_flags=-DFW_VERSION=$VERSION" \
+            --output-dir out home
+          mv out/home.ino.bin home.bin
+          ls -l home.bin
+
+      - name: Publish the new version
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          gh release create "v$VERSION" home.bin --latest \
+            --target "$GITHUB_SHA" --title "Version $VERSION" --notes "Built from ${GITHUB_SHA::7}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
